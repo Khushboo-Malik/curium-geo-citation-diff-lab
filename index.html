@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Curium AI | GEO Citation &amp; Prompt-Drift Diff Lab</title>
+  <style>
+    :root {
+      --bg: #0f111a;
+      --surface: #171a26;
+      --surface-2: #1f2435;
+      --border: #2c334d;
+      --text: #eef2ff;
+      --muted: #98a2c4;
+      --accent: #a78bfa;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px; }
+    .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background: rgba(167, 139, 250, 0.14); color: var(--accent); border: 1px solid rgba(167, 139, 250, 0.3); }
+    h1 { margin: 6px 0 4px; font-size: 1.45rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; margin: 0; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; background: var(--surface); padding: 14px; border-radius: 12px; border: 1px solid var(--border); align-items: center; }
+    select, button { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); padding: 9px 13px; border-radius: 8px; font-size: 0.88rem; cursor: pointer; }
+    button.primary { background: var(--accent); color: #120c24; border-color: var(--accent); font-weight: 600; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .val { font-size: 1.45rem; font-weight: 700; margin-top: 6px; }
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 0.86rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; }
+    .pill.good { background: rgba(52, 211, 153, 0.16); color: var(--good); }
+    .pill.warn { background: rgba(251, 191, 36, 0.16); color: var(--warn); }
+    .pill.bad { background: rgba(248, 113, 113, 0.16); color: var(--bad); }
+    .rec { background: var(--surface-2); border-left: 3px solid var(--accent); padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: 0.86rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <span class="badge">GEO Eval &amp; Citation Diff Prototype · Mock Data</span>
+        <h1>Curium AI Citation Attribution &amp; Drift Lab</h1>
+        <p class="sub">Track how Generative Engine answers cite canonical docs versus stale third-party sources, and preview schema fixes.</p>
+      </div>
+      <div class="card" style="padding: 10px 14px;">
+        <div class="label">Eval Key</div>
+        <div style="font-family:monospace; font-size:0.82rem; margin-top:4px;">cur_eval_••••(sample_token_masked)</div>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <label for="intentSelect" style="font-size: 0.86rem; color: var(--muted);">Buyer Prompt Intent:</label>
+      <select id="intentSelect">
+        <option value="pricing">"Best enterprise payroll API pricing India"</option>
+        <option value="security">"SOC2 compliance &amp; data residency setup"</option>
+        <option value="sdk">"Compare Python vs Node SDK webhook retries"</option>
+      </select>
+      <button class="primary" onclick="renderDiff(true)">Apply GEO Schema + Llms.txt Patch</button>
+      <button onclick="renderDiff(false)">Reset Baseline Crawl</button>
+    </div>
+
+    <div class="metrics">
+      <div class="card"><div class="label">Official Domain Share</div><div class="val" id="mShare">34%</div></div>
+      <div class="card"><div class="label">Stale Pricing Hallucinations</div><div class="val" id="mDrift">2 engines</div></div>
+      <div class="card"><div class="label">Citation Rank Avg</div><div class="val" id="mRank">#3.8</div></div>
+      <div class="card"><div class="label">Mode</div><div class="val" id="mMode" style="color:var(--warn);">Baseline</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom: 16px;">
+      <h3 style="margin-top: 0;">Engine-by-Engine Citation &amp; Fact Diff</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Answer Engine</th>
+              <th>Primary Source Cited</th>
+              <th>Claim Extracted</th>
+              <th>Canonical Alignment</th>
+              <th>Rank</th>
+            </tr>
+          </thead>
+          <tbody id="diffBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top: 0;">Actionable GEO Recommendations</h3>
+      <div id="recs"></div>
+    </div>
+
+    <p style="color:var(--muted); font-size:0.8rem; margin-top:20px;">Built by Khushboo Malik as a prototype inspired by GEO evaluation harnesses. Synthetic brand metrics only.</p>
+  </div>
+
+  <script>
+    const SCENARIOS = {
+      pricing: {
+        baseline: [
+          { engine: "ChatGPT Search", src: "g2.com/reviews (2025)", claim: "Starts at $499/mo flat fee", status: "STALE_DRIFT", cls: "bad", rank: "#4" },
+          { engine: "Perplexity", src: "docs.acme-pay.example/pricing", claim: "Usage-tiered from $199/mo + 0.3%", status: "ALIGNED", cls: "good", rank: "#2" },
+          { engine: "Gemini Overviews", src: "reddit.com/r/fintech", claim: "Enterprise only, no self-serve", status: "HALLUCINATED", cls: "bad", rank: "#5" },
+          { engine: "Claude Web", src: "acme-pay.example/pricing", claim: "Tiered usage plan + sandbox free", status: "ALIGNED", cls: "good", rank: "#2" }
+        ],
+        patched: [
+          { engine: "ChatGPT Search", src: "acme-pay.example/pricing", claim: "Usage-tiered from $199/mo + free sandbox", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Perplexity", src: "docs.acme-pay.example/pricing", claim: "Usage-tiered from $199/mo + 0.3%", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Gemini Overviews", src: "acme-pay.example/llms.txt", claim: "Self-serve sandbox + enterprise SLA tiers", status: "RECOVERED", cls: "good", rank: "#2" },
+          { engine: "Claude Web", src: "acme-pay.example/pricing", claim: "Tiered usage plan + sandbox free", status: "ALIGNED", cls: "good", rank: "#1" }
+        ],
+        recsBase: [
+          "Publish structured FAQPage JSON-LD pricing table on /pricing to replace outdated 2025 G2 review snippet.",
+          "Add canonical pricing summary block to /llms.txt so crawler-limited engines stop quoting Reddit threads."
+        ]
+      },
+      security: {
+        baseline: [
+          { engine: "ChatGPT Search", src: "trust.acme-pay.example", claim: "SOC2 Type II + ISO 27001 verified", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Perplexity", src: "blog-aggregator.example", claim: "US-only storage region", status: "STALE_DRIFT", cls: "warn", rank: "#3" },
+          { engine: "Gemini Overviews", src: "trust.acme-pay.example", claim: "India & US regional vaults available", status: "ALIGNED", cls: "good", rank: "#2" },
+          { engine: "Claude Web", src: "help.acme-pay.example", claim: "Missing RBI residency wording", status: "PARTIAL", cls: "warn", rank: "#3" }
+        ],
+        patched: [
+          { engine: "ChatGPT Search", src: "trust.acme-pay.example", claim: "SOC2 Type II + ISO 27001 verified", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Perplexity", src: "trust.acme-pay.example/india", claim: "Mumbai & Oregon regional vaults active", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Gemini Overviews", src: "trust.acme-pay.example", claim: "India & US regional vaults available", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Claude Web", src: "trust.acme-pay.example/rbi", claim: "RBI local payment ledger residency supported", status: "RECOVERED", cls: "good", rank: "#2" }
+        ],
+        recsBase: [
+          "Create explicit H2 section titled 'India RBI Data Residency Vaults' on trust.acme-pay.example.",
+          "Add canonical links from help center articles back to the signed Trust Portal page."
+        ]
+      },
+      sdk: {
+        baseline: [
+          { engine: "ChatGPT Search", src: "github.com/acme/sdk-py", claim: "Built-in exponential backoff v2", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Perplexity", src: "stackoverflow.com/q/9182", claim: "Manual retry loop needed in Node v1", status: "STALE_DRIFT", cls: "bad", rank: "#4" },
+          { engine: "Gemini Overviews", src: "docs.acme-pay.example/node", claim: "v3 auto-retries on 429 & 5xx", status: "ALIGNED", cls: "good", rank: "#2" },
+          { engine: "Claude Web", src: "npmjs.com/package/acme", claim: "Supports idempotencyKey header", status: "ALIGNED", cls: "good", rank: "#2" }
+        ],
+        patched: [
+          { engine: "ChatGPT Search", src: "github.com/acme/sdk-py", claim: "Built-in exponential backoff v2", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Perplexity", src: "docs.acme-pay.example/node", claim: "v3 auto-retries + webhook verify helper", status: "RECOVERED", cls: "good", rank: "#1" },
+          { engine: "Gemini Overviews", src: "docs.acme-pay.example/node", claim: "v3 auto-retries on 429 & 5xx", status: "ALIGNED", cls: "good", rank: "#1" },
+          { engine: "Claude Web", src: "docs.acme-pay.example/webhooks", claim: "Supports idempotencyKey + signature check", status: "ALIGNED", cls: "good", rank: "#1" }
+        ],
+        recsBase: [
+          "Mark deprecated v1 webhook retry snippets with canonical upgrade banner pointing to v3 docs.",
+          "Expose minimal Python and Node code blocks near top of /docs/webhooks for snippet extraction."
+        ]
+      }
+    };
+
+    function renderDiff(patched) {
+      const key = document.getElementById("intentSelect").value;
+      const rows = patched ? SCENARIOS[key].patched : SCENARIOS[key].baseline;
+      const body = document.getElementById("diffBody");
+      body.innerHTML = "";
+
+      let aligned = 0;
+      let badCount = 0;
+      let rankSum = 0;
+
+      rows.forEach((r) => {
+        if (r.cls === "good") aligned++;
+        if (r.cls !== "good") badCount++;
+        rankSum += Number(r.rank.replace("#", ""));
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${r.engine}</td>
+          <td style="font-family:monospace; font-size:0.8rem;">${r.src}</td>
+          <td>${r.claim}</td>
+          <td><span class="pill ${r.cls}">${r.status}</span></td>
+          <td>${r.rank}</td>
+        `;
+        body.appendChild(tr);
+      });
+
+      document.getElementById("mShare").textContent = Math.round((aligned / rows.length) * 100) + "%";
+      document.getElementById("mDrift").textContent = badCount + (badCount === 1 ? " engine" : " engines");
+      document.getElementById("mRank").textContent = "#" + (rankSum / rows.length).toFixed(1);
+      const mEl = document.getElementById("mMode");
+      mEl.textContent = patched ? "GEO Patched" : "Baseline";
+      mEl.style.color = patched ? "var(--good)" : "var(--warn)";
+
+      const recsEl = document.getElementById("recs");
+      recsEl.innerHTML = "";
+      SCENARIOS[key].recsBase.forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "rec";
+        d.textContent = (patched ? "[Applied] " : "[Pending] ") + txt;
+        recsEl.appendChild(d);
+      });
+    }
+
+    document.getElementById("intentSelect").addEventListener("change", () => renderDiff(false));
+    renderDiff(false);
+  </script>
+</body>
+</html>
